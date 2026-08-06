@@ -10,11 +10,13 @@ import {
   currentHabitStreak,
   dateFromKey,
   focusMinutesForDate,
+  gregorianForPersian,
   habitAdherence,
   habitEntryForDate,
   habitHistory,
   hasCalendarActivity,
   longestHabitStreak,
+  normalizeDigits,
   persianMonthRange,
   persianParts,
   readingGoalForDate,
@@ -108,6 +110,9 @@ const dirtyViews = new Set(['home', 'calendar', 'focus', 'stats']);
 let sheetReturnFocus = null;
 let sheetCleanup = null;
 let latestTimerSnapshot = store.getState().runtime.timer;
+let completionAudioContext = null;
+let completionResetTimer = null;
+let timerProgressFrame = null;
 
 function state() {
   return store.getState();
@@ -188,6 +193,14 @@ function formatClock(seconds) {
   return faDigits(`${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`);
 }
 
+function durationSecondsFromParts(minutesValue, secondsValue) {
+  const minutes = Number(normalizeDigits(minutesValue));
+  const seconds = Number(normalizeDigits(secondsValue));
+  if (!Number.isInteger(minutes) || !Number.isInteger(seconds) || minutes < 0 || minutes > 360 || seconds < 0 || seconds > 59) return 0;
+  const total = minutes * 60 + seconds;
+  return total > 0 && total <= 360 * 60 ? total : 0;
+}
+
 function formatPersianDate(dateKey, options = { day: 'numeric', month: 'short' }) {
   const date = dateFromKey(dateKey);
   return date ? formatter('fa-IR-u-ca-persian', options).format(date) : 'بدون تاریخ';
@@ -196,6 +209,210 @@ function formatPersianDate(dateKey, options = { day: 'numeric', month: 'short' }
 function formatGregorianDate(dateKey, options = { day: 'numeric', month: 'short' }) {
   const date = dateFromKey(dateKey);
   return date ? formatter('fa-IR-u-ca-gregory', options).format(date) : '';
+}
+
+function formatJalaliInputValue(dateKey) {
+  const date = dateFromKey(dateKey);
+  if (!date) return '';
+  const parts = persianParts(date);
+  return faDigits(`${parts.year}/${String(parts.month).padStart(2, '0')}/${String(parts.day).padStart(2, '0')}`);
+}
+
+function parseJalaliInputValue(value) {
+  const normalized = normalizeDigits(value).trim().replace(/[.\-]/g, '/');
+  const match = /^(\d{3,4})\/(\d{1,2})\/(\d{1,2})$/.exec(normalized);
+  if (!match) return '';
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return '';
+  const date = gregorianForPersian(year, month, day);
+  if (!date) return '';
+  const parts = persianParts(date);
+  return parts.year === year && parts.month === month && parts.day === day ? toLocalDateKey(date) : '';
+}
+
+function isNumericInput(input) {
+  return input instanceof HTMLInputElement && (
+    input.type === 'number'
+    || input.type === 'time'
+    || input.inputMode === 'numeric'
+    || input.inputMode === 'decimal'
+    || input.classList.contains('jalali-date-input')
+  );
+}
+
+function replaceInputSelection(input, insertedText) {
+  const normalized = normalizeDigits(insertedText);
+  if (!normalized) return;
+  try {
+    if (typeof input.selectionStart === 'number' && typeof input.selectionEnd === 'number' && typeof input.setRangeText === 'function') {
+      input.setRangeText(normalized, input.selectionStart, input.selectionEnd, 'end');
+    } else {
+      input.value = `${normalizeDigits(input.value)}${normalized}`;
+    }
+  } catch {
+    input.value = `${normalizeDigits(input.value)}${normalized}`;
+  }
+  input.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+function enhanceTimeInputs(root) {
+  $$('input[type="time"]:not([data-time-enhanced])', root).forEach(input => {
+    input.dataset.timeEnhanced = 'true';
+    input.type = 'text';
+    input.inputMode = 'numeric';
+    input.dir = 'ltr';
+    input.pattern = '(?:[01][0-9]|2[0-3]):[0-5][0-9]';
+    input.placeholder = '09:00';
+  });
+}
+
+function enhanceDateInput(source) {
+  if (!(source instanceof HTMLInputElement) || source.dataset.jalaliEnhanced === 'true') return;
+  source.dataset.jalaliEnhanced = 'true';
+  const required = source.required;
+  const autofocus = source.autofocus;
+  source.required = false;
+  source.autofocus = false;
+  source.type = 'hidden';
+
+  const wrapper = document.createElement('div');
+  wrapper.className = 'jalali-date-control';
+  wrapper.innerHTML = `<div class="jalali-date-entry"><input type="text" class="jalali-date-input" inputmode="numeric" autocomplete="off" placeholder="۱۴۰۵/۰۵/۱۵" aria-label="تاریخ جلالی" /><button type="button" class="jalali-date-trigger" aria-label="بازکردن تقویم جلالی"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18"/></svg></button></div><small class="jalali-date-secondary"></small><div class="jalali-date-popover" hidden></div>`;
+  source.insertAdjacentElement('afterend', wrapper);
+
+  const input = $('.jalali-date-input', wrapper);
+  const trigger = $('.jalali-date-trigger', wrapper);
+  const secondary = $('.jalali-date-secondary', wrapper);
+  const popover = $('.jalali-date-popover', wrapper);
+  input.required = required;
+  if (autofocus) input.autofocus = true;
+  let monthOffset = 0;
+
+  const syncFromSource = () => {
+    input.value = formatJalaliInputValue(source.value);
+    secondary.textContent = source.value ? `میلادی: ${formatGregorianDate(source.value, { day: 'numeric', month: 'long', year: 'numeric' })}` : '';
+    input.setCustomValidity('');
+  };
+
+  const commitInput = ({ announce = false } = {}) => {
+    const raw = input.value.trim();
+    if (!raw && !required) {
+      const changed = source.value !== '';
+      source.value = '';
+      secondary.textContent = '';
+      input.setCustomValidity('');
+      if (changed) source.dispatchEvent(new Event('change', { bubbles: true }));
+      return true;
+    }
+    const dateKey = parseJalaliInputValue(raw);
+    if (!dateKey) {
+      input.setCustomValidity('تاریخ جلالی معتبر را به شکل سال/ماه/روز وارد کنید.');
+      if (announce) input.reportValidity();
+      return false;
+    }
+    const changed = source.value !== dateKey;
+    source.value = dateKey;
+    syncFromSource();
+    if (changed) {
+      source.dispatchEvent(new Event('input', { bubbles: true }));
+      source.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    return true;
+  };
+
+  const renderPicker = () => {
+    const reference = dateFromKey(source.value) || new Date();
+    const month = persianMonthRange(monthOffset, reference);
+    if (!month) return;
+    const leading = weekdayIndex(month.startKey);
+    const cells = Array.from({ length: leading }, () => '<span class="jalali-picker-day placeholder"></span>');
+    for (let index = 0; index < month.length; index += 1) {
+      const dateKey = addDays(month.startKey, index);
+      const day = persianParts(dateFromKey(dateKey)).day;
+      cells.push(`<button type="button" class="jalali-picker-day ${dateKey === source.value ? 'selected' : ''} ${dateKey === todayKey() ? 'today' : ''}" data-jalali-date="${dateKey}" aria-pressed="${dateKey === source.value}">${faDigits(day)}</button>`);
+    }
+    popover.innerHTML = `<div class="jalali-picker-header"><button type="button" data-jalali-next aria-label="ماه بعد">‹</button><strong>${formatter('fa-IR-u-ca-persian', { month: 'long', year: 'numeric' }).format(month.first)}</strong><button type="button" data-jalali-prev aria-label="ماه قبل">›</button></div><div class="jalali-picker-weekdays">${WEEKDAY_LABELS.map(label => `<span>${label}</span>`).join('')}</div><div class="jalali-picker-grid">${cells.join('')}</div>`;
+    $('[data-jalali-prev]', popover).onclick = () => { monthOffset -= 1; renderPicker(); };
+    $('[data-jalali-next]', popover).onclick = () => { monthOffset += 1; renderPicker(); };
+    $$('[data-jalali-date]', popover).forEach(button => button.onclick = () => {
+      source.value = button.dataset.jalaliDate;
+      syncFromSource();
+      source.dispatchEvent(new Event('input', { bubbles: true }));
+      source.dispatchEvent(new Event('change', { bubbles: true }));
+      popover.hidden = true;
+      input.focus();
+    });
+  };
+
+  const openPicker = () => {
+    monthOffset = 0;
+    renderPicker();
+    popover.hidden = false;
+  };
+
+  trigger.onclick = () => popover.hidden ? openPicker() : (popover.hidden = true);
+  input.addEventListener('click', openPicker);
+  input.addEventListener('input', () => {
+    const normalized = normalizeDigits(input.value);
+    if (input.value !== normalized) input.value = normalized;
+    input.setCustomValidity('');
+  });
+  input.addEventListener('change', () => commitInput({ announce: true }));
+  input.addEventListener('blur', () => commitInput());
+  syncFromSource();
+}
+
+function enhanceFormInputs(root) {
+  enhanceTimeInputs(root);
+  $$('input[type="date"]:not([data-jalali-enhanced])', root).forEach(enhanceDateInput);
+}
+
+function observeFormInputs(root) {
+  enhanceFormInputs(root);
+  const observer = new MutationObserver(() => enhanceFormInputs(root));
+  observer.observe(root, { childList: true, subtree: true });
+  return () => observer.disconnect();
+}
+
+function normalizeNumericBeforeInput(event) {
+  const input = event.target;
+  if (!isNumericInput(input) || !event.data) return;
+  const normalized = normalizeDigits(event.data);
+  if (normalized === event.data) return;
+  event.preventDefault();
+  if (input.dataset.replaceOnNextInput === 'true') {
+    delete input.dataset.replaceOnNextInput;
+    input.value = normalized;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
+  replaceInputSelection(input, event.data);
+}
+
+function normalizeNumericPaste(event) {
+  const input = event.target;
+  if (!isNumericInput(input)) return;
+  const text = event.clipboardData?.getData('text') || '';
+  const normalized = normalizeDigits(text);
+  if (normalized === text) return;
+  event.preventDefault();
+  if (input.dataset.replaceOnNextInput === 'true') {
+    delete input.dataset.replaceOnNextInput;
+    input.value = normalized;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
+  replaceInputSelection(input, normalized);
+}
+
+function normalizeNumericInput(event) {
+  const input = event.target;
+  if (!isNumericInput(input)) return;
+  delete input.dataset.replaceOnNextInput;
+  const normalized = normalizeDigits(input.value);
+  if (normalized !== input.value) input.value = normalized;
 }
 
 function percent(value) {
@@ -238,6 +455,10 @@ function setRing(node, progress) {
 
 function ringMarkup(title, value, color, subtitle = '') {
   return `<article class="stat-ring-card card"><div class="progress-ring" style="--ring-color:${color};--progress:${clamp(value, 0, 100)}"><svg viewBox="0 0 120 120"><circle class="ring-track" cx="60" cy="60" r="50"/><circle class="ring-value" cx="60" cy="60" r="50"/></svg><span>${faDigits(Math.round(value))}</span></div><h3>${escapeHtml(title)}</h3>${subtitle ? `<p>${escapeHtml(subtitle)}</p>` : ''}</article>`;
+}
+
+function emptyStatMarkup(title, message) {
+  return `<article class="stat-ring-card stat-empty-card card"><div class="stat-empty-icon" aria-hidden="true">—</div><h3>${escapeHtml(title)}</h3><p>${escapeHtml(message)}</p></article>`;
 }
 
 function commandEventName(command, args) {
@@ -294,18 +515,30 @@ function renderTimeline() {
       <time class="timeline-time">${faDigits(task.time)}</time>
       <div class="timeline-rail"><span class="timeline-dot"></span></div>
       <div class="timeline-copy"><strong>${escapeHtml(task.title)}</strong><small>${formatDuration(task.estimatedMinutes)} · ${PRIORITY_LABELS[task.priority]} · ${task.status === 'completed' ? 'انجام شد' : 'در انتظار'}</small></div>
-      <button type="button" class="timeline-status" aria-label="تغییر وضعیت">${task.status === 'completed' ? '✓' : ''}</button>
+      <div class="timeline-actions">
+        <button type="button" class="timeline-edit" aria-label="ویرایش ${escapeAttr(task.title)}">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 16.5-.7 4.2 4.2-.7L19 8.5 15.5 5Z"/><path d="m13.8 6.7 3.5 3.5"/></svg>
+        </button>
+        <button type="button" class="timeline-status" aria-label="تغییر وضعیت">${task.status === 'completed' ? '✓' : ''}</button>
+      </div>
     </article>`).join('');
 
   $$('.timeline-item', root).forEach(itemNode => {
+    $('.timeline-edit', itemNode).addEventListener('click', event => {
+      event.stopPropagation();
+      taskEditor(itemNode.dataset.id);
+    });
     $('.timeline-status', itemNode).addEventListener('click', event => {
       event.stopPropagation();
       toggleTask(itemNode.dataset.id, itemNode.dataset.date);
     });
     let longPressed = false;
     let holdTimer;
+    let pointerStartX = null;
+    let pointerStartY = null;
+    let swipeHandled = false;
     itemNode.addEventListener('click', () => {
-      if (longPressed) { longPressed = false; return; }
+      if (longPressed || swipeHandled) { longPressed = false; swipeHandled = false; return; }
       toggleTask(itemNode.dataset.id, itemNode.dataset.date);
     });
     itemNode.addEventListener('keydown', event => {
@@ -313,11 +546,30 @@ function renderTimeline() {
       event.preventDefault();
       toggleTask(itemNode.dataset.id, itemNode.dataset.date);
     });
-    itemNode.addEventListener('pointerdown', () => {
+    itemNode.addEventListener('pointerdown', event => {
       longPressed = false;
+      swipeHandled = false;
+      pointerStartX = event.clientX;
+      pointerStartY = event.clientY;
       holdTimer = setTimeout(() => { longPressed = true; taskEditor(itemNode.dataset.id); }, 650);
     });
-    ['pointerup', 'pointercancel', 'pointerleave'].forEach(name => itemNode.addEventListener(name, () => clearTimeout(holdTimer)));
+    itemNode.addEventListener('pointermove', event => {
+      if (pointerStartX === null || pointerStartY === null) return;
+      const deltaX = event.clientX - pointerStartX;
+      const deltaY = event.clientY - pointerStartY;
+      if (Math.abs(deltaX) > 12 || Math.abs(deltaY) > 12) clearTimeout(holdTimer);
+      if (Math.abs(deltaX) >= 64 && Math.abs(deltaX) > Math.abs(deltaY) * 1.4) {
+        swipeHandled = true;
+        pointerStartX = null;
+        pointerStartY = null;
+        taskEditor(itemNode.dataset.id);
+      }
+    });
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach(name => itemNode.addEventListener(name, () => {
+      clearTimeout(holdTimer);
+      pointerStartX = null;
+      pointerStartY = null;
+    }));
   });
 }
 
@@ -411,15 +663,28 @@ function chartLabels(series) {
 function renderStats() {
   const stats = cachedSelector(`statistics:${uiState.statsRange}:${todayKey()}`, () => statisticsForRange(state(), uiState.statsRange, new Date()));
   $('#stats-period-label').textContent = uiState.statsRange === 'week' ? 'این هفته' : 'این ماه';
-  $('#stats-trend').textContent = stats.completion.delta === null ? '—' : `${stats.completion.delta >= 0 ? '+' : '−'}${faDigits(Math.abs(stats.completion.delta))}٪`;
+  $('#stats-trend').textContent = !stats.completion.total || stats.completion.delta === null
+    ? 'داده کافی نیست'
+    : `${stats.completion.delta >= 0 ? '+' : '−'}${faDigits(Math.abs(stats.completion.delta))}٪`;
   $('#stats-rings').innerHTML = [
-    ringMarkup('تکمیل برنامه', stats.completion.rate, 'var(--ring-green)', `${faDigits(stats.completion.done)} از ${faDigits(stats.completion.total)}`),
-    ringMarkup('عادت‌ها', stats.habits.rate, 'var(--ring-orange)', `${faDigits(stats.habits.completed)} روز موفق`),
-    ringMarkup('ثبات تمرکز', stats.focus.consistency, 'var(--ring-blue)', formatDuration(stats.focus.minutes)),
-    ringMarkup('هدف مطالعه', stats.reading.goalRate, 'var(--ring-purple)', `${faDigits(stats.reading.pages)} صفحه`)
+    stats.completion.total
+      ? ringMarkup('تکمیل برنامه', stats.completion.rate, 'var(--ring-green)', `${faDigits(stats.completion.done)} از ${faDigits(stats.completion.total)}`)
+      : emptyStatMarkup('تکمیل برنامه', 'برای این دوره کاری برنامه‌ریزی نشده است.'),
+    stats.habits.expected
+      ? ringMarkup('عادت‌ها', stats.habits.rate, 'var(--ring-orange)', `${faDigits(stats.habits.completed)} روز موفق`)
+      : emptyStatMarkup('عادت‌ها', 'برای این دوره عادتی فعال نبوده است.'),
+    stats.focus.minutes
+      ? ringMarkup('ثبات تمرکز', stats.focus.consistency, 'var(--ring-blue)', formatDuration(stats.focus.minutes))
+      : emptyStatMarkup('ثبات تمرکز', 'هنوز جلسه تمرکزی ثبت نشده است.'),
+    stats.reading.sessionCount
+      ? ringMarkup('هدف مطالعه', stats.reading.goalRate, 'var(--ring-purple)', `${faDigits(stats.reading.pages)} صفحه`)
+      : emptyStatMarkup('هدف مطالعه', 'هنوز جلسه مطالعه‌ای ثبت نشده است.')
   ].join('');
-  $('#completion-chart').innerHTML = lineChartMarkup(stats.series);
-  $('#completion-chart-labels').innerHTML = chartLabels(stats.series);
+  const hasCompletionData = stats.series.some(day => day.total > 0);
+  $('#completion-chart').innerHTML = hasCompletionData
+    ? lineChartMarkup(stats.series)
+    : '<div class="empty-state">پس از ثبت کار یا عادت، روند تکمیل اینجا نمایش داده می‌شود.</div>';
+  $('#completion-chart-labels').innerHTML = hasCompletionData ? chartLabels(stats.series) : '';
   const metrics = [
     ['تمرکز ثبت‌شده', formatDuration(stats.focus.minutes), stats.focus.consistency],
     ['مطالعه ثبت‌شده', formatDuration(stats.reading.minutes), stats.reading.goalRate],
@@ -444,7 +709,7 @@ function switchView(name, updateUrl = true) {
     button.setAttribute('aria-label', button.textContent.trim());
   });
   $('.bottom-nav').style.setProperty('--indicator-x', `${-index * 100}%`);
-  const titles = { home: 'روزت را آرام شروع کن', calendar: 'تقویم و تاریخچه', focus: 'فقط همین یک کار', stats: 'پیشرفت، بدون قضاوت', more: 'هر چیز، جای خودش' };
+  const titles = { home: 'روزت را آرام شروع کن', calendar: 'تقویم', focus: 'تمرکز', stats: 'آمار', more: 'بیشتر' };
   $('#page-title').textContent = titles[name];
   if (updateUrl) {
     try { history.replaceState(null, '', `${location.pathname}?view=${name}`); }
@@ -518,14 +783,44 @@ function activeTimerMode(snapshot = latestTimerSnapshot) {
   return snapshot.phase === 'break' ? 'break' : 'work';
 }
 
+function timerProgressPercent(snapshot = latestTimerSnapshot, now = Date.now()) {
+  const durationMilliseconds = Math.max(1, Number(snapshot.durationSeconds || 1) * 1000);
+  const remainingMilliseconds = snapshot.status === 'running' && snapshot.endsAt
+    ? Math.max(0, new Date(snapshot.endsAt).getTime() - now)
+    : Math.max(0, Number(snapshot.remainingMilliseconds ?? snapshot.remainingSeconds * 1000));
+  return clamp((durationMilliseconds - Math.min(durationMilliseconds, remainingMilliseconds)) / durationMilliseconds * 100, 0, 100);
+}
+
+function stopTimerProgressAnimation() {
+  if (timerProgressFrame !== null) cancelAnimationFrame(timerProgressFrame);
+  timerProgressFrame = null;
+  $('#focus-ring')?.classList.remove('timer-live');
+}
+
+function ensureTimerProgressAnimation() {
+  const ring = $('#focus-ring');
+  ring.classList.add('timer-live');
+  if (timerProgressFrame !== null) return;
+  const frame = () => {
+    timerProgressFrame = null;
+    if (latestTimerSnapshot.status !== 'running') return;
+    ring.style.setProperty('--progress', timerProgressPercent(latestTimerSnapshot));
+    if (timerProgressPercent(latestTimerSnapshot) < 100) timerProgressFrame = requestAnimationFrame(frame);
+  };
+  timerProgressFrame = requestAnimationFrame(frame);
+}
+
 function updateTimerUI(snapshot = latestTimerSnapshot) {
   latestTimerSnapshot = snapshot;
   $('#timer-display').textContent = formatClock(snapshot.remainingSeconds);
   $('#timer-phase').textContent = snapshot.phase === 'focus' ? 'تمرکز' : snapshot.phase === 'work' ? 'کار' : 'استراحت';
   $('#timer-subtitle').textContent = snapshot.status === 'running' ? 'در حال اجرا' : snapshot.status === 'paused' ? 'متوقف شده' : 'آماده شروع';
   $('#home-focus-time').textContent = formatClock(snapshot.remainingSeconds);
-  const progress = snapshot.durationSeconds ? (snapshot.durationSeconds - snapshot.remainingSeconds) / snapshot.durationSeconds * 100 : 0;
-  $('#focus-ring').style.setProperty('--progress', clamp(progress, 0, 100));
+  if (snapshot.status === 'running') ensureTimerProgressAnimation();
+  else {
+    stopTimerProgressAnimation();
+    $('#focus-ring').style.setProperty('--progress', timerProgressPercent(snapshot));
+  }
   $('#timer-start').disabled = snapshot.status === 'running';
   $('#timer-pause').disabled = snapshot.status !== 'running';
   updateFocusModeControl(snapshot);
@@ -551,22 +846,72 @@ function renderTimerPresets(snapshot = latestTimerSnapshot) {
   $('#timer-presets').innerHTML = presets.map(minutes => `<button type="button" class="chip ${Math.round(snapshot.durationSeconds / 60) === minutes ? 'active' : ''}" data-minutes="${minutes}">${faDigits(minutes)} دقیقه</button>`).join('') + '<button type="button" class="chip" data-custom-timer>سفارشی</button>';
 }
 
-function signalTimerEnd() {
+function unlockCompletionAudio() {
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return null;
+    completionAudioContext ||= new AudioContextClass();
+    completionAudioContext.resume?.();
+    return completionAudioContext;
+  } catch {
+    return null;
+  }
+}
+
+function signalTimerEnd(label = 'جلسه') {
   const settings = state().settings;
   if (settings.sound) {
     try {
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-      if (AudioContextClass) {
-        const context = new AudioContextClass();
+      const context = unlockCompletionAudio();
+      if (context) {
         const oscillator = context.createOscillator();
         const gain = context.createGain();
         oscillator.connect(gain); gain.connect(context.destination);
-        oscillator.frequency.value = 660; gain.gain.value = .05;
-        oscillator.start(); oscillator.stop(context.currentTime + .18);
+        oscillator.frequency.setValueAtTime(660, context.currentTime);
+        oscillator.frequency.setValueAtTime(880, context.currentTime + .15);
+        gain.gain.setValueAtTime(.0001, context.currentTime);
+        gain.gain.exponentialRampToValueAtTime(.06, context.currentTime + .02);
+        gain.gain.exponentialRampToValueAtTime(.0001, context.currentTime + .34);
+        oscillator.start(); oscillator.stop(context.currentTime + .35);
       }
-    } catch {}
+    } catch (error) { diagnostics.captureError('timer', error, { operation: 'completion_sound' }); }
   }
-  if (settings.vibration && navigator.userActivation?.isActive) navigator.vibrate?.([120, 70, 120]);
+  if (settings.vibration) {
+    try { navigator.vibrate?.([140, 70, 180]); }
+    catch (error) { diagnostics.captureError('timer', error, { operation: 'completion_haptic' }); }
+  }
+  const message = `${label} به پایان رسید`;
+  $('#timer-announcement').textContent = message;
+  if (globalThis.Notification?.permission === 'granted') {
+    try { new Notification('آرام', { body: message, icon: 'icons/icon-192.png', tag: 'aram-timer-complete' }); }
+    catch (error) { diagnostics.captureError('timer', error, { operation: 'completion_notification' }); }
+  }
+}
+
+function clearTimerCompletionFeedback() {
+  clearTimeout(completionResetTimer);
+  completionResetTimer = null;
+  const ring = $('#focus-ring');
+  ring?.classList.remove('timer-complete');
+}
+
+function showTimerCompletion(nextRuntime) {
+  const ring = $('#focus-ring');
+  clearTimerCompletionFeedback();
+  requestAnimationFrame(() => ring.classList.add('timer-complete'));
+  if (nextRuntime.status === 'running') {
+    completionResetTimer = setTimeout(() => ring.classList.remove('timer-complete'), 700);
+    return;
+  }
+  setTimeout(() => {
+    ring.style.setProperty('--progress', 100);
+    $('#timer-display').textContent = '۰۰:۰۰';
+    $('#timer-subtitle').textContent = 'جلسه کامل شد';
+  }, 0);
+  completionResetTimer = setTimeout(() => {
+    ring.classList.remove('timer-complete');
+    if (latestTimerSnapshot.status === 'idle') updateTimerUI(nextRuntime);
+  }, 850);
 }
 
 const timer = new ReliableTimer({
@@ -582,12 +927,15 @@ const timer = new ReliableTimer({
   }),
   getSettings: () => state().settings,
   onTick: snapshot => updateTimerUI(snapshot),
-  onComplete: sessions => {
-    signalTimerEnd();
+  onComplete: (sessions, nextRuntime) => {
+    const lastSession = sessions.at(-1);
+    const label = lastSession?.kind === 'break' ? 'استراحت' : lastSession?.kind === 'work' ? 'بازه کار' : 'جلسه تمرکز';
+    signalTimerEnd(label);
+    showTimerCompletion(nextRuntime);
     sessions.forEach(session => diagnostics.trackEvent('focus_session_completed', { kind: session.kind, durationSeconds: session.durationSeconds }));
     selectorCache.clear();
     renderAll();
-    toast(sessions.length > 1 ? `${faDigits(sessions.length)} بازه کامل و ثبت شد` : 'جلسه کامل و ثبت شد');
+    toast(sessions.length > 1 ? `${faDigits(sessions.length)} بازه کامل و ثبت شد` : `${label} کامل و ثبت شد`);
   },
   onError: error => {
     diagnostics.captureError('timer', error, { runtime: latestTimerSnapshot });
@@ -596,6 +944,7 @@ const timer = new ReliableTimer({
 });
 
 function configureTimerMode(mode) {
+  clearTimerCompletionFeedback();
   if (mode === 'focus') timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: 25 * 60 });
   else {
     const minutes = mode === 'work' ? state().settings.workPreset.workMinutes : state().settings.workPreset.breakMinutes;
@@ -627,6 +976,7 @@ function openSheet(kicker, title, html, onOpen) {
   $('#sheet-kicker').textContent = kicker;
   $('#sheet-title').textContent = title;
   $('#sheet-body').innerHTML = html;
+  const stopInputObserver = observeFormInputs($('#sheet-body'));
   sheet.classList.add('open');
   sheet.setAttribute('aria-hidden', 'false');
   $('#sheet-backdrop').classList.add('open');
@@ -636,8 +986,12 @@ function openSheet(kicker, title, html, onOpen) {
   sheet.scrollTop = 0;
   try {
     const cleanup = onOpen?.($('#sheet-body'));
-    if (typeof cleanup === 'function') sheetCleanup = cleanup;
+    sheetCleanup = () => {
+      stopInputObserver();
+      if (typeof cleanup === 'function') cleanup();
+    };
   } catch (error) {
+    stopInputObserver();
     diagnostics.captureError('rendering', error, { component: 'bottom_sheet', title });
     toast('بازکردن این پنل با خطا روبه‌رو شد', 'error');
   }
@@ -1215,9 +1569,24 @@ function settingsSheet() {
 }
 
 function customTimerSheet() {
-  openSheet('زمان سفارشی', 'مدت جلسه', `<form class="form-stack" id="custom-timer-form"><div class="field"><label>دقیقه</label><input id="custom-minutes" type="number" min="1" max="360" value="35" autofocus /></div><div class="sheet-actions"><button type="button" class="secondary-button" data-close-sheet>لغو</button><button type="submit" class="primary-button">اعمال</button></div></form>`, root => {
+  const currentMinutes = Math.floor(latestTimerSnapshot.durationSeconds / 60);
+  const currentSeconds = latestTimerSnapshot.durationSeconds % 60;
+  openSheet('زمان سفارشی', 'دقیقه و ثانیه', `<form class="form-stack" id="custom-timer-form"><div class="duration-fields"><div class="field"><label>دقیقه</label><input id="custom-minutes" type="text" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{1,3}" value="${currentMinutes}" autofocus /></div><span aria-hidden="true">:</span><div class="field"><label>ثانیه</label><input id="custom-seconds" type="text" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{1,2}" value="${String(currentSeconds).padStart(2, '0')}" /></div></div><p class="muted">نمونه: ۰۰:۳۰، ۰۱:۱۵ یا ۲۵:۰۰</p><div class="sheet-actions"><button type="button" class="secondary-button" data-close-sheet>لغو</button><button type="submit" class="primary-button">اعمال</button></div></form>`, root => {
     $('[data-close-sheet]', root).onclick = closeSheet;
-    $('#custom-timer-form', root).onsubmit = event => { event.preventDefault(); const minutes = clampInteger($('#custom-minutes', root).value, 1, 360); const mode = activeTimerMode(latestTimerSnapshot); if (mode === 'focus') timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: minutes * 60 }); else { const settingKey = mode === 'work' ? 'workMinutes' : 'breakMinutes'; if (!commit(draft => { draft.settings.workPreset[settingKey] = minutes; })) return; timer.configure({ mode: 'workbreak', phase: mode, durationSeconds: minutes * 60 }); } closeSheet(); toast(`${faDigits(minutes)} دقیقه تنظیم شد`); };
+    $('#custom-timer-form', root).onsubmit = event => {
+      event.preventDefault();
+      const minutesInput = $('#custom-minutes', root);
+      const secondsInput = $('#custom-seconds', root);
+      const durationSeconds = durationSecondsFromParts(minutesInput.value, secondsInput.value);
+      minutesInput.setCustomValidity(durationSeconds > 0 ? '' : 'مدت باید بین ۰۰:۰۱ و ۳۶۰:۰۰ باشد.');
+      if (!durationSeconds) { minutesInput.reportValidity(); return; }
+      const mode = activeTimerMode(latestTimerSnapshot);
+      clearTimerCompletionFeedback();
+      if (mode === 'focus') timer.configure({ mode: 'focus', phase: 'focus', durationSeconds });
+      else timer.configure({ mode: 'workbreak', phase: mode, durationSeconds });
+      closeSheet();
+      toast(`${formatClock(durationSeconds)} تنظیم شد`);
+    };
   });
 }
 
@@ -1251,6 +1620,15 @@ function renderAll() {
 }
 
 function bindEvents() {
+  document.addEventListener('pointerdown', unlockCompletionAudio, { once: true, capture: true });
+  document.addEventListener('keydown', unlockCompletionAudio, { once: true, capture: true });
+  document.addEventListener('keydown', event => {
+    if (!isNumericInput(event.target) || !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== 'a') return;
+    event.target.dataset.replaceOnNextInput = 'true';
+  }, true);
+  document.addEventListener('beforeinput', normalizeNumericBeforeInput, true);
+  document.addEventListener('paste', normalizeNumericPaste, true);
+  document.addEventListener('input', normalizeNumericInput, true);
   $('#theme-toggle').addEventListener('click', cycleTheme);
   $('#global-search').addEventListener('click', searchSheet);
   $('#manage-habits').addEventListener('click', habitsSheet);
@@ -1275,13 +1653,13 @@ function bindEvents() {
   $('#calendar-prev').addEventListener('click', () => { uiState.calendarOffset -= 1; renderCalendar(); });
   $('#calendar-next').addEventListener('click', () => { uiState.calendarOffset += 1; renderCalendar(); });
   $('#stats-range').addEventListener('change', event => { uiState.statsRange = event.target.value; renderStats(); });
-  $$('#home-focus-presets button').forEach(button => button.addEventListener('click', () => { $$('#home-focus-presets button').forEach(item => item.classList.remove('active')); button.classList.add('active'); timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: Number(button.dataset.minutes) * 60 }); }));
-  $('#timer-presets').addEventListener('click', event => { const button = event.target.closest('button'); if (!button) return; if (button.matches('[data-custom-timer]')) { customTimerSheet(); return; } if (!button.dataset.minutes) return; const minutes = Number(button.dataset.minutes); const mode = activeTimerMode(latestTimerSnapshot); if (mode === 'focus') timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: minutes * 60 }); else { const settingKey = mode === 'work' ? 'workMinutes' : 'breakMinutes'; if (!commit(draft => { draft.settings.workPreset[settingKey] = minutes; })) return; timer.configure({ mode: 'workbreak', phase: mode, durationSeconds: minutes * 60 }); } });
+  $$('#home-focus-presets button').forEach(button => button.addEventListener('click', () => { clearTimerCompletionFeedback(); $$('#home-focus-presets button').forEach(item => item.classList.remove('active')); button.classList.add('active'); timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: Number(button.dataset.minutes) * 60 }); }));
+  $('#timer-presets').addEventListener('click', event => { const button = event.target.closest('button'); if (!button) return; if (button.matches('[data-custom-timer]')) { customTimerSheet(); return; } if (!button.dataset.minutes) return; clearTimerCompletionFeedback(); const minutes = Number(button.dataset.minutes); const mode = activeTimerMode(latestTimerSnapshot); if (mode === 'focus') timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: minutes * 60 }); else { const settingKey = mode === 'work' ? 'workMinutes' : 'breakMinutes'; if (!commit(draft => { draft.settings.workPreset[settingKey] = minutes; })) return; timer.configure({ mode: 'workbreak', phase: mode, durationSeconds: minutes * 60 }); } });
   $$('#focus-mode-control [data-timer-mode]').forEach(button => button.addEventListener('click', () => configureTimerMode(button.dataset.timerMode)));
   $('#focus-mode-control').addEventListener('keydown', event => { if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return; event.preventDefault(); const buttons = $$('#focus-mode-control [data-timer-mode]'); const current = buttons.findIndex(button => button.classList.contains('active')); const next = event.key === 'ArrowLeft' ? Math.min(buttons.length - 1, current + 1) : Math.max(0, current - 1); buttons[next].focus(); configureTimerMode(buttons[next].dataset.timerMode); });
-  $('#timer-start').addEventListener('click', () => timer.start());
+  $('#timer-start').addEventListener('click', () => { clearTimerCompletionFeedback(); timer.start(); });
   $('#timer-pause').addEventListener('click', () => timer.pause());
-  $('#timer-stop').addEventListener('click', () => timer.reset());
+  $('#timer-stop').addEventListener('click', () => { clearTimerCompletionFeedback(); timer.reset(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') {
       diagnostics.enterScreen(uiState.activeView);

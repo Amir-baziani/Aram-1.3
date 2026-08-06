@@ -1,4 +1,4 @@
-# ARAM Product Specification — Version 3.0.0
+# ARAM Product Specification — Version 3.1.0
 
 ## Product promise
 
@@ -56,7 +56,7 @@ The application captures these local categories:
 - `service_worker`
 - `unexpected`
 
-Buffers are capped. Persistence failure creates an in-memory diagnostic record. The architecture is adapter-ready for a future approved service, but version 3.0.0 contains no remote integration.
+Buffers are capped. Persistence failure creates an in-memory diagnostic record. The architecture is adapter-ready for a future approved service, but version 3.1.0 contains no remote integration.
 
 ## Local analytics contract
 
@@ -122,7 +122,7 @@ The panel must remain keyboard operable and must not automatically rerender whil
 
 ## Explicit exclusions
 
-Version 3.0.0 does not add:
+Version 3.1.0 does not add:
 
 - Login
 - Cloud synchronization

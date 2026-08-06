@@ -39,9 +39,17 @@ export class ReliableTimer {
 
   snapshot() {
     const runtime = clone(this.runtime);
+    const durationMilliseconds = Math.max(1, Number(runtime.durationSeconds || 1) * 1000);
+    let remainingMilliseconds = Number.isFinite(Number(runtime.remainingMilliseconds))
+      ? Number(runtime.remainingMilliseconds)
+      : Number(runtime.remainingSeconds || runtime.durationSeconds || 0) * 1000;
     if (runtime.status === 'running' && runtime.endsAt) {
-      runtime.remainingSeconds = Math.max(0, Math.ceil((new Date(runtime.endsAt).getTime() - this.now()) / 1000));
+      remainingMilliseconds = Math.max(0, new Date(runtime.endsAt).getTime() - this.now());
     }
+    runtime.remainingMilliseconds = Math.max(0, Math.min(durationMilliseconds, remainingMilliseconds));
+    runtime.remainingSeconds = Math.ceil(runtime.remainingMilliseconds / 1000);
+    runtime.elapsedMilliseconds = Math.max(0, durationMilliseconds - runtime.remainingMilliseconds);
+    runtime.progress = runtime.elapsedMilliseconds / durationMilliseconds;
     return runtime;
   }
 
@@ -63,7 +71,7 @@ export class ReliableTimer {
     this.clearSchedule();
     if (this.runtime.status !== 'running') return;
     const schedule = this.setIntervalFn;
-    this.interval = schedule(() => this.reconcile(), 500);
+    this.interval = schedule(() => this.reconcile(), 100);
   }
 
   clearSchedule() {
@@ -90,6 +98,7 @@ export class ReliableTimer {
       status: 'idle',
       durationSeconds: duration,
       remainingSeconds: duration,
+      remainingMilliseconds: duration * 1000,
       startedAt: null,
       endsAt: null,
       sessionId: null
@@ -100,14 +109,17 @@ export class ReliableTimer {
   start() {
     if (this.runtime.status === 'running') return;
     const current = this.snapshot();
-    const remaining = current.remainingSeconds > 0 ? current.remainingSeconds : current.durationSeconds;
+    const remainingMilliseconds = current.remainingMilliseconds > 0
+      ? current.remainingMilliseconds
+      : current.durationSeconds * 1000;
     const nowMs = this.now();
     const next = {
       ...current,
       status: 'running',
-      remainingSeconds: remaining,
+      remainingSeconds: Math.ceil(remainingMilliseconds / 1000),
+      remainingMilliseconds,
       startedAt: current.startedAt || iso(nowMs),
-      endsAt: iso(nowMs + remaining * 1000),
+      endsAt: iso(nowMs + remainingMilliseconds),
       sessionId: current.sessionId || this.idFactory()
     };
     if (!this.persistRuntime(next)) return;
@@ -129,6 +141,7 @@ export class ReliableTimer {
       ...this.runtime,
       status: 'idle',
       remainingSeconds: this.runtime.durationSeconds,
+      remainingMilliseconds: this.runtime.durationSeconds * 1000,
       startedAt: null,
       endsAt: null,
       sessionId: null
@@ -151,6 +164,7 @@ export class ReliableTimer {
 
   finish() {
     if (this.runtime.status !== 'running' || !this.runtime.sessionId) return;
+    this.onTick({ ...this.snapshot(), remainingSeconds: 0, remainingMilliseconds: 0, elapsedMilliseconds: this.runtime.durationSeconds * 1000, progress: 1 });
     this.clearSchedule();
 
     const nowMs = this.now();
@@ -181,7 +195,8 @@ export class ReliableTimer {
     if (this.runtime.mode === 'focus') {
       next = {
         mode: 'focus', phase: 'focus', status: 'idle', durationSeconds: this.runtime.durationSeconds,
-        remainingSeconds: this.runtime.durationSeconds, startedAt: null, endsAt: null, sessionId: null
+        remainingSeconds: this.runtime.durationSeconds, remainingMilliseconds: this.runtime.durationSeconds * 1000,
+        startedAt: null, endsAt: null, sessionId: null
       };
     } else {
       let phase = this.runtime.phase;
@@ -206,6 +221,7 @@ export class ReliableTimer {
         next = {
           mode: 'workbreak', phase: nextPhase, status: 'running', durationSeconds,
           remainingSeconds: Math.max(0, Math.ceil((nextEndMs - nowMs) / 1000)),
+          remainingMilliseconds: Math.max(0, nextEndMs - nowMs),
           startedAt: iso(phaseEndMs), endsAt: iso(nextEndMs), sessionId
         };
         break;
@@ -217,7 +233,8 @@ export class ReliableTimer {
         const durationSeconds = Math.max(60, Math.round(minutes * 60));
         next = {
           mode: 'workbreak', phase: nextPhase, status: 'idle', durationSeconds,
-          remainingSeconds: durationSeconds, startedAt: null, endsAt: null, sessionId: null
+          remainingSeconds: durationSeconds, remainingMilliseconds: durationSeconds * 1000,
+          startedAt: null, endsAt: null, sessionId: null
         };
       } else if (!next) {
         this.onError(new Error('Timer catch-up limit reached'));
@@ -226,7 +243,8 @@ export class ReliableTimer {
         const durationSeconds = Math.max(60, Math.round(minutes * 60));
         next = {
           mode: 'workbreak', phase: nextPhase, status: 'idle', durationSeconds,
-          remainingSeconds: durationSeconds, startedAt: null, endsAt: null, sessionId: null
+          remainingSeconds: durationSeconds, remainingMilliseconds: durationSeconds * 1000,
+          startedAt: null, endsAt: null, sessionId: null
         };
       }
     }
@@ -234,7 +252,7 @@ export class ReliableTimer {
     const result = this.commitCompletion(clone(sessions), clone(next));
     if (!result?.ok) {
       this.onError(result?.error || new Error('Timer completion persistence failed'));
-      this.runtime = { ...this.runtime, remainingSeconds: 0 };
+      this.runtime = { ...this.runtime, remainingSeconds: 0, remainingMilliseconds: 0 };
       this.emit();
       return;
     }

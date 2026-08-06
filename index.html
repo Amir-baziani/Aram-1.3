@@ -87,7 +87,7 @@
 
       <section class="view" data-view="calendar" aria-labelledby="calendar-heading">
         <div class="view-header">
-          <div><span class="section-kicker">تقویم</span><h2 id="calendar-heading">ماه جلالی</h2><p class="muted" id="gregorian-month"></p></div>
+          <div><span class="section-kicker">ماه جلالی</span><h2 id="calendar-heading">ماه جاری</h2><p class="muted" id="gregorian-month"></p></div>
           <div class="inline-actions"><button type="button" class="icon-button" id="calendar-prev" aria-label="ماه قبل">‹</button><button type="button" class="icon-button" id="calendar-next" aria-label="ماه بعد">›</button></div>
         </div>
         <div class="calendar-card card">
@@ -178,11 +178,12 @@
   <div class="sheet-backdrop" id="sheet-backdrop" aria-hidden="true"></div>
   <aside class="bottom-sheet" id="bottom-sheet" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="sheet-title" tabindex="-1">
     <div class="sheet-handle" aria-hidden="true"></div>
-    <div class="sheet-header"><div><span class="section-kicker" id="sheet-kicker">افزودن سریع</span><h2 id="sheet-title">مورد جدید</h2></div><button type="button" class="icon-button" id="sheet-close" aria-label="بستن">×</button></div>
+    <div class="sheet-header"><div><span class="section-kicker" id="sheet-kicker">افزودن سریع</span><h2 id="sheet-title">مورد جدید</h2></div><button type="button" class="icon-button" id="sheet-close" aria-label="بستن"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
     <div class="sheet-body" id="sheet-body"></div>
   </aside>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="sr-only" id="timer-announcement" role="alert" aria-live="assertive"></div>
   <script type="module" src="app.js"></script>
 </body>
 </html>

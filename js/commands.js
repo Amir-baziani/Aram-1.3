@@ -7,6 +7,7 @@ import {
   compareDateKeys,
   differenceInDays,
   isValidDateKey,
+  normalizeDigits,
   taskRecursOnDate,
   toLocalDateKey
 } from './domain.js';
@@ -21,19 +22,19 @@ function requiredText(value, label) {
 }
 
 function requiredDate(value, label) {
-  const result = String(value || '');
+  const result = normalizeDigits(value);
   if (!isValidDateKey(result)) throw new Error(`${label} is invalid`);
   return result;
 }
 
 function boundedNumber(value, minimum, maximum, label) {
-  const result = Number(value);
+  const result = Number(normalizeDigits(value));
   if (!Number.isFinite(result) || result < minimum || result > maximum) throw new Error(`${label} is invalid`);
   return result;
 }
 
 function optionalClock(value, label = 'time') {
-  const result = String(value || '');
+  const result = normalizeDigits(value);
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(result)) throw new Error(`${label} is invalid`);
   return result;
 }
@@ -73,7 +74,7 @@ export function saveTask(draft, input, { now = Date.now, idFactory = createId } 
       type: recurrenceType,
       interval: boundedNumber(input.recurrence?.interval ?? 1, 1, 365, 'recurrence.interval'),
       unit: recurrenceUnit,
-      weekdays: Array.isArray(input.recurrence?.weekdays) ? input.recurrence.weekdays.map(Number) : [],
+      weekdays: Array.isArray(input.recurrence?.weekdays) ? input.recurrence.weekdays.map(value => Number(normalizeDigits(value))) : [],
       endDate: recurrenceEnd
     }
   };
@@ -344,7 +345,7 @@ export function recordReadingSession(draft, input, { now = Date.now, idFactory =
     date,
     fromPage,
     toPage,
-    pagesRead: Math.max(0, Number(input.pagesRead ?? (toPage - fromPage))),
+    pagesRead: Math.max(0, Number(normalizeDigits(input.pagesRead ?? (toPage - fromPage)))),
     durationSeconds: Math.round(minutes * 60),
     startedAt: input.startedAt || null,
     endedAt: input.endedAt || at,

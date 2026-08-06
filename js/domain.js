@@ -5,8 +5,14 @@ export const UNIVERSITY_STATUSES = ['not_started', 'in_progress', 'on_hold', 'co
 export const RECURRENCE_TYPES = ['none', 'daily', 'weekly', 'monthly', 'custom'];
 export const RECURRENCE_UNITS = ['day', 'week', 'month'];
 
+export function normalizeDigits(value) {
+  return String(value ?? '')
+    .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+    .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+}
+
 export function clamp(value, min, max) {
-  const numeric = Number(value);
+  const numeric = Number(normalizeDigits(value));
   return Math.max(min, Math.min(max, Number.isFinite(numeric) ? numeric : min));
 }
 
@@ -20,7 +26,7 @@ export function toLocalDateKey(value = new Date()) {
 }
 
 export function dateFromKey(key) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ''));
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(normalizeDigits(key));
   if (!match) return null;
   const year = Number(match[1]);
   const month = Number(match[2]);

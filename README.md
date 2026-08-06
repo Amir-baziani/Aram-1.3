@@ -1,6 +1,6 @@
 # آرام — Persian Planner PWA
 
-ARAM is a Persian, RTL, installable, offline-first daily productivity PWA. Version 3.0.0 completes Phase 3: premium-experience refinement, stabilization, local diagnostics, local analytics, accessibility safeguards and destructive QA. The Phase 1 data foundation and Phase 2 core feature set remain intact.
+ARAM is a Persian, RTL, installable, offline-first daily productivity PWA. Version 3.1.0 is the Phase 3.1 stabilization release. It preserves the Phase 3 experience while correcting the reported timer, Jalali-date, statistics, task-editing, numeric-input and modal interaction defects. The Phase 1 data foundation and Phase 2 core feature set remain intact.
 
 ## Run locally
 

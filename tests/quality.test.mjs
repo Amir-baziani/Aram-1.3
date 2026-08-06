@@ -60,7 +60,7 @@ test('generated application buttons declare explicit behavior', async () => {
 });
 
 test('required Phase 3 documentation is present', async () => {
-  for (const file of ['CHANGELOG.md', 'ROADMAP.md', 'PROJECT_RULES.md', 'TEST_REPORT.md', 'DEVELOPMENT_REPORT.md', 'QA_REPORT.md']) {
+  for (const file of ['CHANGELOG.md', 'ROADMAP.md', 'PROJECT_RULES.md', 'TEST_REPORT.md', 'DEVELOPMENT_REPORT.md', 'QA_REPORT.md', 'BUG_FIX_REPORT.md']) {
     const info = await stat(join(root, file));
     assert.ok(info.size > 200, `${file} is unexpectedly empty`);
   }

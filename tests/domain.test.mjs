@@ -6,6 +6,7 @@ import {
   gregorianForPersian,
   habitAdherence,
   longestHabitStreak,
+  normalizeDigits,
   persianParts,
   readingGoalForDate,
   statisticsForRange,
@@ -107,4 +108,11 @@ test('statistics and calendar are derived only from stored records', () => {
   assert.equal(activity.focus.length, 1);
   assert.equal(activity.reading.length, 1);
   assert.equal(calendarActivityForDate(state, '2026-08-04').tasks.length, 0);
+});
+
+
+test('numeric normalization accepts Persian, Arabic and English digits', () => {
+  assert.equal(normalizeDigits('۱۲۳۴۵۶۷۸۹۰'), '1234567890');
+  assert.equal(normalizeDigits('١٢٣٤٥٦٧٨٩٠'), '1234567890');
+  assert.equal(normalizeDigits('2026-۰۸-۰۵'), '2026-08-05');
 });

@@ -69,7 +69,7 @@ test('service worker activation removes old caches and claims clients', async ()
   const event = lifecycleEvent();
   h.listeners.get('activate')(event);
   await Promise.all(event.waits);
-  assert.deepEqual(h.caches.deleted, ['aram-pwa-v4']);
+  assert.deepEqual(h.caches.deleted, ['aram-pwa-v4', 'aram-pwa-v5']);
   assert.equal(h.claimed, 1);
 });
 

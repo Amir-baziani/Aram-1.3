@@ -1,4 +1,4 @@
-const CACHE = 'aram-pwa-v5';
+const CACHE = 'aram-pwa-v6';
 const APP_SHELL = [
   './',
   './index.html',

@@ -7,6 +7,7 @@ function harness({ autoContinue = false, workMinutes = 1, breakMinutes = 1 } = {
   let now = new Date('2026-08-05T10:00:00.000Z').getTime();
   let runtime = createDefaultTimerRuntime();
   const sessions = [];
+  const ticks = [];
   let id = 0;
   const timer = new ReliableTimer({
     readRuntime: () => runtime,
@@ -20,11 +21,13 @@ function harness({ autoContinue = false, workMinutes = 1, breakMinutes = 1 } = {
     now: () => now,
     setIntervalFn: () => 1,
     clearIntervalFn: () => {},
-    idFactory: () => `session-${++id}`
+    idFactory: () => `session-${++id}`,
+    onTick: snapshot => ticks.push(structuredClone(snapshot))
   });
   return {
     timer,
     sessions,
+    ticks,
     advance(seconds) { now += seconds * 1000; },
     runtime: () => runtime
   };
@@ -94,4 +97,59 @@ test('long background suspension catches up every completed work and break inter
   assert.equal(h.runtime().phase, 'break');
   assert.equal(h.runtime().status, 'running');
   assert.equal(h.timer.snapshot().remainingSeconds, 50);
+});
+
+
+test('progress uses exact elapsed milliseconds and remains continuous across pause and resume', () => {
+  const h = harness();
+  h.timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: 10 });
+  h.timer.start();
+  h.advance(1.25);
+  let snapshot = h.timer.snapshot();
+  assert.equal(snapshot.remainingMilliseconds, 8750);
+  assert.equal(snapshot.progress, 0.125);
+
+  h.timer.pause();
+  h.advance(5);
+  snapshot = h.timer.snapshot();
+  assert.equal(snapshot.remainingMilliseconds, 8750);
+  assert.equal(snapshot.progress, 0.125);
+
+  h.timer.start();
+  h.advance(0.25);
+  snapshot = h.timer.snapshot();
+  assert.equal(snapshot.remainingMilliseconds, 8500);
+  assert.equal(snapshot.progress, 0.15);
+});
+
+test('focus timer never auto-restarts after custom completion even when auto continue is enabled', () => {
+  const h = harness({ autoContinue: true });
+  h.timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: 1 });
+  h.timer.start();
+  h.advance(1);
+  h.timer.reconcile();
+  assert.equal(h.sessions.length, 1);
+  assert.equal(h.runtime().status, 'idle');
+  assert.equal(h.runtime().mode, 'focus');
+  assert.equal(h.runtime().remainingMilliseconds, 1000);
+});
+
+test('work timer prepares but does not start the next phase when auto continue is disabled', () => {
+  const h = harness({ autoContinue: false, workMinutes: 1, breakMinutes: 1 });
+  h.timer.configure({ mode: 'workbreak', phase: 'work', durationSeconds: 1 });
+  h.timer.start();
+  h.advance(1);
+  h.timer.reconcile();
+  assert.equal(h.sessions.length, 1);
+  assert.equal(h.runtime().phase, 'break');
+  assert.equal(h.runtime().status, 'idle');
+});
+
+test('completion emits an exact full-progress snapshot before returning to idle', () => {
+  const h = harness();
+  h.timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: 1 });
+  h.timer.start();
+  h.advance(1);
+  h.timer.reconcile();
+  assert.ok(h.ticks.some(tick => tick.remainingMilliseconds === 0 && tick.progress === 1));
 });

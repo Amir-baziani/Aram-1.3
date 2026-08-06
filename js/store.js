@@ -7,6 +7,7 @@ import {
   clamp,
   differenceInDays,
   isValidDateKey,
+  normalizeDigits,
   toLocalDateKey,
   weekdayIndex
 } from './domain.js';
@@ -36,12 +37,14 @@ function isoNow(now = Date.now) {
 }
 
 export function createDefaultTimerRuntime() {
+  const durationSeconds = 25 * 60;
   return {
     mode: 'focus',
     phase: 'focus',
     status: 'idle',
-    durationSeconds: 25 * 60,
-    remainingSeconds: 25 * 60,
+    durationSeconds,
+    remainingSeconds: durationSeconds,
+    remainingMilliseconds: durationSeconds * 1000,
     startedAt: null,
     endsAt: null,
     sessionId: null
@@ -90,11 +93,12 @@ function validIso(value) {
 }
 
 function validDateKey(value) {
-  return isValidDateKey(String(value || '')) ? String(value) : null;
+  const normalized = normalizeDigits(value);
+  return isValidDateKey(normalized) ? normalized : null;
 }
 
 function validTime(value, fallback = '12:00') {
-  const match = /^(\d{2}):(\d{2})$/.exec(String(value || ''));
+  const match = /^(\d{2}):(\d{2})$/.exec(normalizeDigits(value));
   if (!match) return fallback;
   const hour = Number(match[1]);
   const minute = Number(match[2]);
@@ -305,6 +309,12 @@ function sanitizeTimer(timer) {
   const mode = timer?.mode === 'workbreak' ? 'workbreak' : 'focus';
   const phase = mode === 'focus' ? 'focus' : (timer?.phase === 'break' ? 'break' : 'work');
   const durationSeconds = Math.max(1, Math.round(Number(timer?.durationSeconds || fallback.durationSeconds)));
+  const durationMilliseconds = durationSeconds * 1000;
+  const remainingMilliseconds = Math.round(clamp(
+    timer?.remainingMilliseconds ?? Number(timer?.remainingSeconds ?? durationSeconds) * 1000,
+    0,
+    durationMilliseconds
+  ));
   const requestedStatus = ['idle', 'running', 'paused'].includes(timer?.status) ? timer.status : 'idle';
   const validEnd = requestedStatus === 'running' ? validIso(timer?.endsAt) : null;
   const status = requestedStatus === 'running' && !validEnd ? 'paused' : requestedStatus;
@@ -313,7 +323,8 @@ function sanitizeTimer(timer) {
     phase,
     status,
     durationSeconds,
-    remainingSeconds: Math.round(clamp(timer?.remainingSeconds ?? durationSeconds, 0, durationSeconds)),
+    remainingSeconds: Math.ceil(remainingMilliseconds / 1000),
+    remainingMilliseconds,
     startedAt: status === 'idle' ? null : validIso(timer?.startedAt),
     endsAt: status === 'running' ? validEnd : null,
     sessionId: status === 'idle' ? null : (text(timer?.sessionId) || null)

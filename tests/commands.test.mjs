@@ -73,3 +73,34 @@ test('archived books cannot become current or receive new sessions', () => {
   assert.equal(setCurrentBook(state, bookId), false);
   assert.throws(() => recordReadingSession(state, { bookId, date: '2026-08-05', fromPage: 10, toPage: 20, minutes: 10 }, { now: fixedNow, idFactory }));
 });
+
+
+test('commands normalize Persian digits in dates, times and numeric values', () => {
+  id = 0;
+  const state = createEmptyState({ now: fixedNow, idFactory });
+  const taskId = saveTask(state, {
+    title: 'کار فارسی',
+    startDate: '۲۰۲۶-۰۸-۰۵',
+    dueDate: '۲۰۲۶-۰۸-۰۶',
+    time: '۰۹:۳۰',
+    estimatedMinutes: '۴۵',
+    priority: 'medium'
+  }, { now: fixedNow, idFactory });
+  const task = state.data.tasks.find(item => item.id === taskId);
+  assert.equal(task.startDate, '2026-08-05');
+  assert.equal(task.time, '09:30');
+  assert.equal(task.estimatedMinutes, 45);
+
+  const bookId = saveBook(state, { title: 'کتاب فارسی', totalPages: '۱۰۰', currentPage: '۵' }, { now: fixedNow, idFactory });
+  recordReadingSession(state, {
+    bookId,
+    date: '۲۰۲۶-۰۸-۰۵',
+    fromPage: '۵',
+    toPage: '۱۵',
+    minutes: '۲۰'
+  }, { now: fixedNow, idFactory });
+  const session = state.data.readingSessions.at(-1);
+  assert.equal(session.date, '2026-08-05');
+  assert.equal(session.pagesRead, 10);
+  assert.equal(session.durationSeconds, 1200);
+});

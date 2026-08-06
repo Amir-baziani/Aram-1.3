@@ -2,6 +2,39 @@
 
 All notable changes to ARAM are documented here.
 
+## 3.1.0 — 2026-08-06
+
+### Added
+
+- Regression coverage for all twelve Phase 3.1 bug reports.
+- Jalali-first date controls for every existing date field, with Gregorian dates retained as secondary context.
+- Visible task edit actions and horizontal swipe-to-edit support.
+- Minute-and-second custom timer input.
+
+### Changed
+
+- Focus-ring rendering now follows real elapsed milliseconds through a requestAnimationFrame visual clock.
+- Empty statistics rings now show descriptive empty states instead of unsupported zero percentages.
+- Numeric fields normalize Persian, Arabic and English digits to canonical ASCII storage values.
+- Modal close controls use one optically centered SVG icon.
+
+### Fixed
+
+- Duplicate top-level page titles.
+- Focus-ring timing, jumping, pause/resume continuity and reset behavior.
+- Silent timer completion on supported devices.
+- Unexpected focus-timer restart after custom completion.
+- Long-press text selection outside editable controls.
+
+### Removed
+
+- Native Gregorian-first date-picker presentation from application forms.
+- Text-based modal close glyph.
+
+### Known issues
+
+- System notifications still depend on browser permission already being granted; ARAM never requests notification permission in Phase 3.1. In-app announcement, toast, sound and supported haptics remain available.
+
 ## 3.0.0 — 2026-08-06
 
 ### Added
