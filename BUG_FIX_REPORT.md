@@ -2,12 +2,63 @@
 
 ## Release
 
-- Application version: **3.1.0**
+- Application version: **3.1.1**
 - Release date: **2026-08-06**
 - Scope: targeted correction of the twelve reported defects
 - UI redesign: none
 - New product features: none
 - Persistent application schema: unchanged at version 3
+
+
+## Phase 3.1.1 timer follow-up
+
+### Unexpected preset start after a custom Work/Break timer
+
+**Root cause**
+
+The Phase 3.1 safeguard covered Focus-mode completion, but a duration entered from the custom form while the Work or Break segment was selected was still persisted as an ordinary `workbreak` runtime. With Auto Continue enabled, the timer engine correctly treated that runtime as part of the preset cycle and started the opposite saved preset.
+
+**Solution**
+
+Timer runtime now persists `durationSource` as either `preset` or `custom`. A custom runtime always completes into an idle state with its same mode, phase and duration. It never enters the preset work/break cycle, even when Auto Continue is enabled. Existing version 3.1.0 work/break runtimes whose durations differ from the stored preset are inferred as custom during normalization.
+
+### Hour/minute/second custom duration direction
+
+**Root cause**
+
+The previous form contained only minutes and seconds, and its visual order depended on the surrounding RTL layout.
+
+**Solution**
+
+The form now contains Hour, Minute and Second fields in an explicit LTR grid. Hour is visually left, Minute is centered and Second is right. Persian, Arabic and English digits remain accepted. Durations up to `99:59:59` are supported, and the main countdown displays `HH:MM:SS` whenever hours are present.
+
+### Files modified for 3.1.1
+
+- `app.js`
+- `js/timer.js`
+- `js/store.js`
+- `styles.css`
+- `js/diagnostics.js`
+- `sw.js`
+- `package.json`
+- `tests/bugfix.test.mjs`
+- `tests/timer.test.mjs`
+- `tests/store.test.mjs`
+- `qa/bugfix_qa.py`
+- `README.md`
+- `CHANGELOG.md`
+
+### 3.1.1 regression validation
+
+- Custom Focus timer completion remains idle.
+- Custom Work timer completion remains idle with Auto Continue enabled.
+- Custom Break timer uses the same standalone completion policy through the shared runtime branch.
+- Built-in Work/Break presets still auto-continue when enabled.
+- Existing saved custom duration inference is covered.
+- `01:02:03` is stored as 3723 seconds and displayed as `۰۱:۰۲:۰۳`.
+- Browser geometry confirms Hour x-position < Minute x-position < Second x-position.
+- Full syntax and automated regression suite passes.
+- Dedicated Chromium bug-fix QA passes without page or console errors.
 
 ## Executive result
 

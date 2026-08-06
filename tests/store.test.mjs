@@ -175,3 +175,27 @@ test('storage events synchronize a newer revision into an open store', () => {
   first.destroy();
   assert.equal(listeners.size, 0);
 });
+
+
+test('timer runtime preserves custom-duration source through normalization', () => {
+  const normalized = normalizeState({ runtime: { timer: {
+    mode: 'workbreak', phase: 'break', status: 'idle', durationSeconds: 3723,
+    durationSource: 'custom', remainingMilliseconds: 3723000
+  } } });
+  assert.equal(normalized.runtime.timer.durationSource, 'custom');
+  assert.equal(normalized.runtime.timer.durationSeconds, 3723);
+});
+
+
+
+test('legacy work/break custom runtime is inferred when its duration differs from the saved preset', () => {
+  const normalized = normalizeState({
+    settings: { workPreset: { workMinutes: 50, breakMinutes: 10 } },
+    runtime: { timer: {
+      mode: 'workbreak', phase: 'work', status: 'idle', durationSeconds: 60,
+      remainingMilliseconds: 60000
+    } }
+  });
+  assert.equal(normalized.runtime.timer.durationSource, 'custom');
+});
+

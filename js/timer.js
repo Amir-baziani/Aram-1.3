@@ -89,7 +89,7 @@ export class ReliableTimer {
     this.emit();
   }
 
-  configure({ mode, phase, durationSeconds }) {
+  configure({ mode, phase, durationSeconds, durationSource = 'preset' }) {
     this.clearSchedule();
     const duration = Math.max(1, Math.round(Number(durationSeconds || 1)));
     const next = {
@@ -97,6 +97,7 @@ export class ReliableTimer {
       phase: mode === 'workbreak' ? (phase === 'break' ? 'break' : 'work') : 'focus',
       status: 'idle',
       durationSeconds: duration,
+      durationSource: durationSource === 'custom' ? 'custom' : 'preset',
       remainingSeconds: duration,
       remainingMilliseconds: duration * 1000,
       startedAt: null,
@@ -192,11 +193,18 @@ export class ReliableTimer {
     });
 
     let next;
-    if (this.runtime.mode === 'focus') {
+    if (this.runtime.mode === 'focus' || this.runtime.durationSource === 'custom') {
       next = {
-        mode: 'focus', phase: 'focus', status: 'idle', durationSeconds: this.runtime.durationSeconds,
-        remainingSeconds: this.runtime.durationSeconds, remainingMilliseconds: this.runtime.durationSeconds * 1000,
-        startedAt: null, endsAt: null, sessionId: null
+        mode: this.runtime.mode,
+        phase: this.runtime.phase,
+        status: 'idle',
+        durationSeconds: this.runtime.durationSeconds,
+        durationSource: this.runtime.durationSource === 'custom' ? 'custom' : 'preset',
+        remainingSeconds: this.runtime.durationSeconds,
+        remainingMilliseconds: this.runtime.durationSeconds * 1000,
+        startedAt: null,
+        endsAt: null,
+        sessionId: null
       };
     } else {
       let phase = this.runtime.phase;
@@ -219,7 +227,7 @@ export class ReliableTimer {
         }
 
         next = {
-          mode: 'workbreak', phase: nextPhase, status: 'running', durationSeconds,
+          mode: 'workbreak', phase: nextPhase, status: 'running', durationSeconds, durationSource: 'preset',
           remainingSeconds: Math.max(0, Math.ceil((nextEndMs - nowMs) / 1000)),
           remainingMilliseconds: Math.max(0, nextEndMs - nowMs),
           startedAt: iso(phaseEndMs), endsAt: iso(nextEndMs), sessionId
@@ -232,7 +240,7 @@ export class ReliableTimer {
         const minutes = nextPhase === 'work' ? settings.workPreset.workMinutes : settings.workPreset.breakMinutes;
         const durationSeconds = Math.max(60, Math.round(minutes * 60));
         next = {
-          mode: 'workbreak', phase: nextPhase, status: 'idle', durationSeconds,
+          mode: 'workbreak', phase: nextPhase, status: 'idle', durationSeconds, durationSource: 'preset',
           remainingSeconds: durationSeconds, remainingMilliseconds: durationSeconds * 1000,
           startedAt: null, endsAt: null, sessionId: null
         };
@@ -242,7 +250,7 @@ export class ReliableTimer {
         const minutes = nextPhase === 'work' ? settings.workPreset.workMinutes : settings.workPreset.breakMinutes;
         const durationSeconds = Math.max(60, Math.round(minutes * 60));
         next = {
-          mode: 'workbreak', phase: nextPhase, status: 'idle', durationSeconds,
+          mode: 'workbreak', phase: nextPhase, status: 'idle', durationSeconds, durationSource: 'preset',
           remainingSeconds: durationSeconds, remainingMilliseconds: durationSeconds * 1000,
           startedAt: null, endsAt: null, sessionId: null
         };

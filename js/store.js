@@ -43,6 +43,7 @@ export function createDefaultTimerRuntime() {
     phase: 'focus',
     status: 'idle',
     durationSeconds,
+    durationSource: 'preset',
     remainingSeconds: durationSeconds,
     remainingMilliseconds: durationSeconds * 1000,
     startedAt: null,
@@ -304,7 +305,7 @@ function sanitizeScreenTime(entity, context) {
   return { ...base, date, minutes: Math.round(clamp(entity?.minutes, 0, 1440)) };
 }
 
-function sanitizeTimer(timer) {
+function sanitizeTimer(timer, settings = {}) {
   const fallback = createDefaultTimerRuntime();
   const mode = timer?.mode === 'workbreak' ? 'workbreak' : 'focus';
   const phase = mode === 'focus' ? 'focus' : (timer?.phase === 'break' ? 'break' : 'work');
@@ -318,11 +319,20 @@ function sanitizeTimer(timer) {
   const requestedStatus = ['idle', 'running', 'paused'].includes(timer?.status) ? timer.status : 'idle';
   const validEnd = requestedStatus === 'running' ? validIso(timer?.endsAt) : null;
   const status = requestedStatus === 'running' && !validEnd ? 'paused' : requestedStatus;
+  const configuredMinutes = phase === 'break'
+    ? Number(settings?.workPreset?.breakMinutes ?? 10)
+    : Number(settings?.workPreset?.workMinutes ?? 50);
+  const configuredDurationSeconds = Math.max(60, Math.round(configuredMinutes * 60));
+  const durationSource = timer?.durationSource === 'custom'
+    || (!timer?.durationSource && mode === 'workbreak' && durationSeconds !== configuredDurationSeconds)
+    ? 'custom'
+    : 'preset';
   return {
     mode,
     phase,
     status,
     durationSeconds,
+    durationSource,
     remainingSeconds: Math.ceil(remainingMilliseconds / 1000),
     remainingMilliseconds,
     startedAt: status === 'idle' ? null : validIso(timer?.startedAt),
@@ -403,7 +413,7 @@ export function normalizeState(input, { now = Date.now, idFactory = createId } =
       focusSessions: dedupeBy(list(sourceData.focusSessions).map(item => sanitizeFocusSession(item, context)), item => item.id),
       screenTimeEntries: dedupeBy(list(sourceData.screenTimeEntries).map(item => sanitizeScreenTime(item, context)), item => item.date)
     },
-    runtime: { timer: sanitizeTimer(source.runtime?.timer) }
+    runtime: { timer: sanitizeTimer(source.runtime?.timer, sourceSettings) }
   };
 }
 

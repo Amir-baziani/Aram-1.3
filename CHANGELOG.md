@@ -2,6 +2,23 @@
 
 All notable changes to ARAM are documented here.
 
+## 3.1.1 — 2026-08-06
+
+### Changed
+
+- Custom-duration input now uses three fixed fields in visual `HH:MM:SS` order: hour on the left, minute in the middle and second on the right.
+- Timer displays durations of one hour or more using `HH:MM:SS`.
+- Timer runtime now records whether a duration came from a built-in preset or the custom-duration form.
+
+### Fixed
+
+- A custom timer created while the Work or Break segment was active could incorrectly enter the built-in work/break auto-continue cycle after completion.
+- Existing saved custom work/break durations from version 3.1.0 are inferred during normalization when they differ from the saved preset.
+
+### Known issues
+
+- System notifications still require permission granted outside ARAM; in-app feedback, enabled sound and supported vibration remain available.
+
 ## 3.1.0 — 2026-08-06
 
 ### Added

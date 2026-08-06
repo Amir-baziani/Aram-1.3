@@ -2,9 +2,9 @@
 
 ## Summary
 
-- Application version: 3.0.0
+- Application version: 3.1.1
 - Database schema: 3
-- Automated Node tests: **50 passed, 0 failed**
+- Automated Node tests: **66 passed, 0 failed**
 - JavaScript syntax checks: **passed for every production module and Service Worker**
 - Chromium destructive smoke test: **passed with zero page errors and zero console errors**
 - Service Worker executable simulation: **4 passed**
@@ -15,9 +15,22 @@
 ```bash
 npm run validate
 python3 qa/browser_qa.py
+python3 qa/bugfix_qa.py
 ```
 
 A localhost installed-PWA run was also attempted through Chromium. The environment returned `ERR_BLOCKED_BY_ADMINISTRATOR` for `http://127.0.0.1`, so installed Service Worker control could not be retested through that route. Service Worker behavior was instead executed through the tests described below.
+
+
+## Phase 3.1.1 supplemental timer validation
+
+- Custom Work/Break durations remain idle after completion even when Auto Continue is enabled.
+- Built-in Work/Break presets retain their existing Auto Continue behavior.
+- Runtime normalization preserves the explicit custom-duration source.
+- Version 3.1.0 saved work/break durations that differ from the stored preset are inferred as custom.
+- Hour, minute and second inputs accept Persian digits and store exact total seconds.
+- Browser layout verifies Hour on the left, Minute in the middle and Second on the right.
+- `01:02:03` renders as `۰۱:۰۲:۰۳` and persists as 3723 seconds.
+- Dedicated Chromium bug-fix QA completed 21/21 checks with zero page and console errors.
 
 ## Automated test inventory
 

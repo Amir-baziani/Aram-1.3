@@ -124,14 +124,34 @@ test('progress uses exact elapsed milliseconds and remains continuous across pau
 
 test('focus timer never auto-restarts after custom completion even when auto continue is enabled', () => {
   const h = harness({ autoContinue: true });
-  h.timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: 1 });
+  h.timer.configure({ mode: 'focus', phase: 'focus', durationSeconds: 1, durationSource: 'custom' });
   h.timer.start();
   h.advance(1);
   h.timer.reconcile();
   assert.equal(h.sessions.length, 1);
   assert.equal(h.runtime().status, 'idle');
   assert.equal(h.runtime().mode, 'focus');
+  assert.equal(h.runtime().durationSource, 'custom');
   assert.equal(h.runtime().remainingMilliseconds, 1000);
+});
+
+
+test('custom work or break duration never starts a preset after completion', () => {
+  for (const phase of ['work', 'break']) {
+    const h = harness({ autoContinue: true, workMinutes: 50, breakMinutes: 10 });
+    h.timer.configure({ mode: 'workbreak', phase, durationSeconds: 1, durationSource: 'custom' });
+    h.timer.start();
+    h.advance(1);
+    h.timer.reconcile();
+    assert.equal(h.sessions.length, 1);
+    assert.equal(h.sessions[0].kind, phase);
+    assert.equal(h.runtime().status, 'idle');
+    assert.equal(h.runtime().mode, 'workbreak');
+    assert.equal(h.runtime().phase, phase);
+    assert.equal(h.runtime().durationSeconds, 1);
+    assert.equal(h.runtime().durationSource, 'custom');
+    assert.equal(h.runtime().remainingMilliseconds, 1000);
+  }
 });
 
 test('work timer prepares but does not start the next phase when auto continue is disabled', () => {

@@ -40,11 +40,15 @@ test('Phase 3.1 completion feedback includes haptic, sound, announcement and ani
   assert.match(css, /\.countdown-ring\.timer-complete/);
 });
 
-test('Phase 3.1 supports minute and second custom durations and Persian numeric input', async () => {
-  const app = await read('app.js');
+test('Phase 3.1.1 supports hour, minute and second custom durations in fixed left-to-right order', async () => {
+  const [app, css] = await Promise.all([read('app.js'), read('styles.css')]);
+  assert.match(app, /id="custom-hours"/);
   assert.match(app, /id="custom-minutes"/);
   assert.match(app, /id="custom-seconds"/);
-  assert.match(app, /durationSecondsFromParts/);
+  assert.match(app, /durationSecondsFromParts\(hoursValue, minutesValue, secondsValue\)/);
+  assert.match(app, /durationSource: 'custom'/);
+  assert.match(css, /grid-template-columns:minmax\(0,1fr\) auto minmax\(0,1fr\) auto minmax\(0,1fr\)/);
+  assert.match(css, /\.duration-fields\{[^}]*direction:ltr/);
   assert.match(app, /normalizeNumericBeforeInput/);
   assert.match(app, /normalizeNumericPaste/);
 });

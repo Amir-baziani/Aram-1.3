@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Phase 3.1 browser regression QA for the twelve reported bugs."""
+"""Phase 3.1.1 browser regression QA for timer hotfixes and the original twelve bugs."""
 from __future__ import annotations
 
 import json
@@ -124,14 +124,33 @@ def run() -> dict:
         page.click('[data-view-target="calendar"]')
         checks["jalali_primary_calendar"] = bool(page.locator("#calendar-heading").inner_text().strip() and page.locator("#gregorian-month").inner_text().strip() and "ماه جلالی" in page.locator('[data-view="calendar"] .section-kicker').first.inner_text())
 
-        # BUG 2/3/8: exact duration, continuous elapsed progress, pause/resume and clean reset.
+        # BUG 2/3/8 + 3.1.1: exact duration, HH:MM:SS ordering, continuous progress and clean reset.
         page.click('[data-view-target="focus"]')
         page.click("[data-custom-timer]")
         page.wait_for_selector("#custom-timer-form")
+        hour_box = page.locator("#custom-hours").bounding_box()
+        minute_box = page.locator("#custom-minutes").bounding_box()
+        second_box = page.locator("#custom-seconds").bounding_box()
+        page.fill("#custom-hours", "۰۱")
+        page.fill("#custom-minutes", "۰۲")
+        page.fill("#custom-seconds", "۰۳")
+        page.click("#custom-timer-form .primary-button")
+        checks["custom_hours_minutes_seconds"] = (
+            page.locator("#timer-display").inner_text() == "۰۱:۰۲:۰۳"
+            and stored_state(page)["runtime"]["timer"]["durationSeconds"] == 3723
+            and stored_state(page)["runtime"]["timer"]["durationSource"] == "custom"
+        )
+        checks["custom_duration_direction"] = bool(
+            hour_box and minute_box and second_box
+            and hour_box["x"] < minute_box["x"] < second_box["x"]
+        )
+
+        page.click("[data-custom-timer]")
+        page.fill("#custom-hours", "۰")
         page.fill("#custom-minutes", "۰")
         page.fill("#custom-seconds", "۰۳")
         page.click("#custom-timer-form .primary-button")
-        checks["custom_minutes_seconds"] = page.locator("#timer-display").inner_text() == "۰۰:۰۳" and stored_state(page)["runtime"]["timer"]["durationSeconds"] == 3
+        checks["custom_short_duration"] = page.locator("#timer-display").inner_text() == "۰۰:۰۳" and stored_state(page)["runtime"]["timer"]["durationSeconds"] == 3
 
         page.click("#timer-start")
         page.wait_for_timeout(550)
@@ -150,8 +169,10 @@ def run() -> dict:
         reset_progress = float(page.locator("#focus-ring").evaluate("node => node.style.getPropertyValue('--progress')"))
         checks["smooth_reset"] = reset_progress == 0 and not page.locator("#focus-ring").evaluate("node => node.classList.contains('timer-complete')")
 
-        # BUG 7 + BUG 9: completion is never silent and focus never auto-restarts.
+        # BUG 7 + BUG 9 + 3.1.1: completion is never silent and custom work timers never launch a preset.
+        page.click('[data-timer-mode="work"]')
         page.click("[data-custom-timer]")
+        page.fill("#custom-hours", "۰")
         page.fill("#custom-minutes", "۰")
         page.fill("#custom-seconds", "۰۱")
         page.click("#custom-timer-form .primary-button")
@@ -178,6 +199,10 @@ def run() -> dict:
         checks["no_unexpected_restart"] = (
             after["runtime"]["timer"]["status"] == "idle"
             and final["runtime"]["timer"]["status"] == "idle"
+            and final["runtime"]["timer"]["mode"] == "workbreak"
+            and final["runtime"]["timer"]["phase"] == "work"
+            and final["runtime"]["timer"]["durationSeconds"] == 1
+            and final["runtime"]["timer"]["durationSource"] == "custom"
             and len(after["data"]["focusSessions"]) == before_sessions + 1
             and len(final["data"]["focusSessions"]) == before_sessions + 1
         )

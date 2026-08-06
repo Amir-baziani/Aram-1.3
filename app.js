@@ -188,17 +188,21 @@ function formatHours(minutes) {
 
 function formatClock(seconds) {
   const safe = Math.max(0, Math.round(Number(seconds || 0)));
-  const minutes = Math.floor(safe / 60);
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
   const remainder = safe % 60;
-  return faDigits(`${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`);
+  const minuteSecond = `${String(minutes).padStart(2, '0')}:${String(remainder).padStart(2, '0')}`;
+  return faDigits(hours > 0 ? `${String(hours).padStart(2, '0')}:${minuteSecond}` : minuteSecond);
 }
 
-function durationSecondsFromParts(minutesValue, secondsValue) {
+function durationSecondsFromParts(hoursValue, minutesValue, secondsValue) {
+  const hours = Number(normalizeDigits(hoursValue));
   const minutes = Number(normalizeDigits(minutesValue));
   const seconds = Number(normalizeDigits(secondsValue));
-  if (!Number.isInteger(minutes) || !Number.isInteger(seconds) || minutes < 0 || minutes > 360 || seconds < 0 || seconds > 59) return 0;
-  const total = minutes * 60 + seconds;
-  return total > 0 && total <= 360 * 60 ? total : 0;
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes) || !Number.isInteger(seconds)) return 0;
+  if (hours < 0 || hours > 99 || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59) return 0;
+  const total = hours * 3600 + minutes * 60 + seconds;
+  return total > 0 ? total : 0;
 }
 
 function formatPersianDate(dateKey, options = { day: 'numeric', month: 'short' }) {
@@ -1569,21 +1573,23 @@ function settingsSheet() {
 }
 
 function customTimerSheet() {
-  const currentMinutes = Math.floor(latestTimerSnapshot.durationSeconds / 60);
+  const currentHours = Math.floor(latestTimerSnapshot.durationSeconds / 3600);
+  const currentMinutes = Math.floor((latestTimerSnapshot.durationSeconds % 3600) / 60);
   const currentSeconds = latestTimerSnapshot.durationSeconds % 60;
-  openSheet('زمان سفارشی', 'دقیقه و ثانیه', `<form class="form-stack" id="custom-timer-form"><div class="duration-fields"><div class="field"><label>دقیقه</label><input id="custom-minutes" type="text" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{1,3}" value="${currentMinutes}" autofocus /></div><span aria-hidden="true">:</span><div class="field"><label>ثانیه</label><input id="custom-seconds" type="text" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{1,2}" value="${String(currentSeconds).padStart(2, '0')}" /></div></div><p class="muted">نمونه: ۰۰:۳۰، ۰۱:۱۵ یا ۲۵:۰۰</p><div class="sheet-actions"><button type="button" class="secondary-button" data-close-sheet>لغو</button><button type="submit" class="primary-button">اعمال</button></div></form>`, root => {
+  openSheet('زمان سفارشی', 'ساعت، دقیقه و ثانیه', `<form class="form-stack" id="custom-timer-form"><div class="duration-fields" dir="ltr"><div class="field"><label>ساعت</label><input id="custom-hours" type="text" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{1,2}" value="${String(currentHours).padStart(2, '0')}" autofocus /></div><span aria-hidden="true">:</span><div class="field"><label>دقیقه</label><input id="custom-minutes" type="text" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{1,2}" value="${String(currentMinutes).padStart(2, '0')}" /></div><span aria-hidden="true">:</span><div class="field"><label>ثانیه</label><input id="custom-seconds" type="text" inputmode="numeric" pattern="[0-9۰-۹٠-٩]{1,2}" value="${String(currentSeconds).padStart(2, '0')}" /></div></div><p class="muted">ترتیب از چپ: ساعت، دقیقه، ثانیه — نمونه: ۰۱:۱۵:۳۰</p><div class="sheet-actions"><button type="button" class="secondary-button" data-close-sheet>لغو</button><button type="submit" class="primary-button">اعمال</button></div></form>`, root => {
     $('[data-close-sheet]', root).onclick = closeSheet;
     $('#custom-timer-form', root).onsubmit = event => {
       event.preventDefault();
+      const hoursInput = $('#custom-hours', root);
       const minutesInput = $('#custom-minutes', root);
       const secondsInput = $('#custom-seconds', root);
-      const durationSeconds = durationSecondsFromParts(minutesInput.value, secondsInput.value);
-      minutesInput.setCustomValidity(durationSeconds > 0 ? '' : 'مدت باید بین ۰۰:۰۱ و ۳۶۰:۰۰ باشد.');
-      if (!durationSeconds) { minutesInput.reportValidity(); return; }
+      const durationSeconds = durationSecondsFromParts(hoursInput.value, minutesInput.value, secondsInput.value);
+      hoursInput.setCustomValidity(durationSeconds > 0 ? '' : 'مدت باید بین ۰۰:۰۰:۰۱ و ۹۹:۵۹:۵۹ باشد.');
+      if (!durationSeconds) { hoursInput.reportValidity(); return; }
       const mode = activeTimerMode(latestTimerSnapshot);
       clearTimerCompletionFeedback();
-      if (mode === 'focus') timer.configure({ mode: 'focus', phase: 'focus', durationSeconds });
-      else timer.configure({ mode: 'workbreak', phase: mode, durationSeconds });
+      if (mode === 'focus') timer.configure({ mode: 'focus', phase: 'focus', durationSeconds, durationSource: 'custom' });
+      else timer.configure({ mode: 'workbreak', phase: mode, durationSeconds, durationSource: 'custom' });
       closeSheet();
       toast(`${formatClock(durationSeconds)} تنظیم شد`);
     };

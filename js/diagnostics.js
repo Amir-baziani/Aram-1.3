@@ -1,4 +1,4 @@
-export const APP_VERSION = '3.1.0';
+export const APP_VERSION = '3.1.1';
 export const DIAGNOSTICS_VERSION = 1;
 export const DIAGNOSTICS_KEY = 'aram-diagnostics-v1';
 export const ANALYTICS_KEY = 'aram-analytics-v1';
